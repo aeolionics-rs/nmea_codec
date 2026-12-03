@@ -15,7 +15,7 @@
 //!
 use crate::{put_checksum, put_escaped, unescape, validate};
 use bytes::{BufMut, BytesMut};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::borrow::Cow;
 use std::fmt::{Display, Formatter};
 use std::io::{Error, ErrorKind};
@@ -40,7 +40,7 @@ pub enum Tag {
     ///
     /// Some descriptions of the format give seconds, but sources seen in practice send
     /// milliseconds. Any finer precision is dropped when encoding.
-    Time(DateTime<Utc>),
+    Time(Timestamp),
     /// d: The identification of the destination.
     Destination(String),
     /// g: The position of the sentence within a group of related sentences.
@@ -101,7 +101,7 @@ impl Tag {
     /// Writes the tag as `code:value`, escaping any text.
     fn put(&self, dst: &mut BytesMut) -> Result<(), Error> {
         let (code, value): (&str, Cow<str>) = match self {
-            Tag::Time(time) => ("c", time.timestamp_millis().to_string().into()),
+            Tag::Time(time) => ("c", time.as_millisecond().to_string().into()),
             Tag::Destination(destination) => ("d", destination.into()),
             Tag::Group(group) => ("g", group.to_string().into()),
             Tag::LineCount(count) => ("n", count.to_string().into()),
@@ -132,8 +132,8 @@ impl TryFrom<&str> for Tag {
             "c" => {
                 let millis = value.parse().map_err(invalid("Invalid tag time"))?;
                 Tag::Time(
-                    DateTime::from_timestamp_millis(millis)
-                        .ok_or_else(|| Error::new(ErrorKind::InvalidData, "Invalid tag time"))?,
+                    Timestamp::from_millisecond(millis)
+                        .map_err(|_| Error::new(ErrorKind::InvalidData, "Invalid tag time"))?,
                 )
             }
             "d" => Tag::Destination(value.into_owned()),
@@ -202,7 +202,7 @@ mod tests {
         // matches that of the GLL sentence following it:
         // $INGLL,5416.4774,N,01201.8283,E,084836.75,A,A*7F
         let block = TagBlock::decode(b"\\s:IN0001,n:881,c:1683881316755*4D\\")?;
-        let time = "2023-05-12T08:48:36.755Z".parse::<DateTime<Utc>>().unwrap();
+        let time = "2023-05-12T08:48:36.755Z".parse::<Timestamp>().unwrap();
         assert_eq!(block.tags[2], Tag::Time(time));
         assert_eq!(encoded(&block)?, "\\s:IN0001,n:881,c:1683881316755*4D\\");
         Ok(())

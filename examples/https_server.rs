@@ -18,7 +18,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum_server::tls_rustls::RustlsConfig;
 use bytes::{Bytes, BytesMut};
-use chrono::SubsecRound;
 use futures::{Stream, StreamExt};
 use nmea_codec::types::{
     CourseOverGround, Latitude, Longitude, MagneticVariation, NavigationalStatus, Position, PositioningSystemMode,
@@ -126,7 +125,7 @@ impl Vessel {
     fn rmc(&mut self) -> Bytes {
         let sentence = Sentence::RMC {
             talker: Talker::GNSS,
-            time_of_fix: Some(chrono::Utc::now().trunc_subsecs(2)),
+            time_of_fix: Some(centiseconds(jiff::Timestamp::now())),
             position: Some(Position {
                 latitude: Latitude(Angle::new::<degree>(self.latitude)),
                 longitude: Longitude(Angle::new::<degree>(self.longitude)),
@@ -151,4 +150,10 @@ impl Vessel {
         self.latitude += distance * course.cos();
         self.longitude += distance * course.sin() / self.latitude.to_radians().cos();
     }
+}
+
+/// `at` cut to the hundredth of a second, as a fix's time is sent.
+fn centiseconds(at: jiff::Timestamp) -> jiff::Timestamp {
+    let round = jiff::TimestampRound::new().smallest(jiff::Unit::Millisecond).increment(10).mode(jiff::RoundMode::Trunc);
+    at.round(round).expect("a hundredth of a second divides a second")
 }
