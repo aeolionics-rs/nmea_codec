@@ -53,6 +53,10 @@ required-features = ["ais"]
 name = "https_server"
 required-features = ["ais"]
 
+[lints.cargo]
+# Fail the build, not warn, on a dependency the library never uses.
+unused_dependencies = "deny"
+
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 # `assert!(v.is_empty())` says what it means; `assert_eq!(v, [] as [T; 0])` does not.
