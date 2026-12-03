@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026-2026. Aeolionics, LLC
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# The check on every push to main and every pull request.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The ais crates come from ais_rs by path, so it is checked out beside this repo.
+  host:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nmea_codec
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: nmea_codec
+      - uses: actions/checkout@v7
+        with:
+          repository: aeolionics-rs/ais_rs
+          path: ais_rs
+      # tokio-serial, for the serial example, needs libudev.
+      - run: sudo apt-get install -y libudev-dev
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      # Build each crate alone from its package, as crates.io will, so that cargo's unused_dependencies lint
+      # (denied in Cargo.toml) sees every dependency. Tests, examples and feature flags hide it in the steps below.
+      - run: cargo +stable package
+      - run: cargo +stable clippy --all-targets -- -D warnings
+      - run: cargo +stable clippy --all-targets --features ais -- -D warnings
+      - run: cargo +stable test
+      - run: cargo +stable test --features ais
+      - run: cargo +stable doc --no-deps --features ais
+        env:
+          RUSTDOCFLAGS: -D warnings
