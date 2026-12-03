@@ -2,7 +2,6 @@
 //
 //  SPDX-License-Identifier: Apache-2.0
 
-use chrono::SubsecRound;
 use futures::SinkExt;
 use nmea_codec::types::{
     CourseOverGround, Latitude, Longitude, MagneticVariation, NavigationalStatus, Position, PositioningSystemMode,
@@ -43,7 +42,7 @@ pub async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         let sentence = Sentence::RMC {
             talker: Talker::GNSS,
-            time_of_fix: Some(chrono::Utc::now().trunc_subsecs(2)),
+            time_of_fix: Some(centiseconds(jiff::Timestamp::now())),
             position: Some(Position {
                 latitude: Latitude(Angle::new::<degree>(47.0 + 36.6 / 60.0)),
                 longitude: Longitude(Angle::new::<degree>(-(122.0 + 23.0 / 60.0))),
@@ -72,4 +71,10 @@ async fn send_messages(mut messages: Receiver<Message>, stream: TcpStream) -> st
         }
     }
     Ok(())
+}
+
+/// `at` cut to the hundredth of a second, as a fix's time is sent.
+fn centiseconds(at: jiff::Timestamp) -> jiff::Timestamp {
+    let round = jiff::TimestampRound::new().smallest(jiff::Unit::Millisecond).increment(10).mode(jiff::RoundMode::Trunc);
+    at.round(round).expect("a hundredth of a second divides a second")
 }

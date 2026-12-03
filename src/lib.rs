@@ -114,7 +114,8 @@ use ais::AisMessage;
 
 use crate::encapsulation::{Encapsulation, Sequence};
 use bytes::{BufMut, BytesMut};
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use jiff::tz::Offset;
+use jiff::{Timestamp, civil};
 use tag_block::TagBlock;
 use tokio_util::codec::{Decoder, Encoder};
 use tracing::{trace, warn};
@@ -357,7 +358,7 @@ pub enum Sentence {
         /// Navigation system status.
         nav_status: NavigationalStatus,
         /// UTC time of position fix.
-        time_of_fix: Option<DateTime<Utc>>,
+        time_of_fix: Option<Timestamp>,
         /// Position fix.
         position: Option<Position>,
         /// Speed over ground.
@@ -533,8 +534,8 @@ fn put_sentence(item: &Sentence, dst: &mut BytesMut) -> Result<(), Error> {
         Sentence::RMC { talker, time_of_fix, position, sog, cog, variation, status, mode, nav_status } => write!(
             dst,
             "${talker}RMC,{time},{status},{lat},{long},{sog},{cog},{date},{var},{mode},{nav_status}",
-            date = format_option!(time_of_fix.map(|time| { time.format("%d%m%y") }), "{}", ""),
-            time = format_option!(time_of_fix.map(|time| { time.format("%H%M%S%.f") }), "{}", ""),
+            date = format_option!(time_of_fix.map(fix_date), "{}", ""),
+            time = format_option!(time_of_fix.map(fix_time), "{}", ""),
             lat = format_option!(position.as_ref().map(|v| &v.latitude), "{}", ","),
             long = format_option!(position.as_ref().map(|v| &v.longitude), "{}", ","),
             sog = format_option!(sog.as_ref().map(|v| v.0.get::<knot>()), "{:.2}", ""),
@@ -884,16 +885,41 @@ fn parse_rmc(talker: Talker, fields: &[&str]) -> Result<Sentence, Error> {
     let time_of_fix = if date.is_empty() || time.is_empty() {
         None
     } else {
-        let date = NaiveDate::parse_from_str(date, "%d%m%y")
-            .map_err(|_| Error::new(ErrorKind::InvalidData, "Invalid date"))?;
-        let time = NaiveTime::parse_from_str(time, "%H%M%S%.f")
+        let date = parse_fix_date(date).ok_or_else(|| Error::new(ErrorKind::InvalidData, "Invalid date"))?;
+        let time = civil::Time::strptime("%H%M%S%.f", time)
             .map_err(|_| Error::new(ErrorKind::InvalidData, "Invalid time"))?;
-        Some(date.and_time(time).and_utc())
+        Some(
+            Offset::UTC
+                .to_timestamp(date.to_datetime(time))
+                .map_err(|_| Error::new(ErrorKind::InvalidData, "Invalid date"))?,
+        )
     };
     let position = Position::parse_str(latitude, latitude_ord, longitude, longitude_ord)?;
     let variation = MagneticVariation::parse_str(variation, variation_ord)?;
 
     Ok(Sentence::RMC { talker, status, mode, nav_status, time_of_fix, position, sog, cog, variation })
+}
+
+/// An RMC date, `ddmmyy`, UTC. Two-digit years 00 to 69 are 2000 to 2069, and 70 to 99 are 1970
+/// to 1999.
+fn parse_fix_date(date: &str) -> Option<civil::Date> {
+    if date.len() != 6 || !date.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let two = |at: usize| date[at..at + 2].parse::<i8>().ok();
+    let year = i16::from(two(4)?);
+    civil::Date::new(if year < 70 { 2000 + year } else { 1900 + year }, two(2)?, two(0)?).ok()
+}
+
+/// The date of a fix as RMC writes it, `ddmmyy`, UTC.
+fn fix_date(at: Timestamp) -> String {
+    at.strftime("%d%m%y").to_string()
+}
+
+/// The time of a fix as RMC writes it, `hhmmss`, UTC, with as few digits of a fraction of a
+/// second as it needs: none for a whole second.
+fn fix_time(at: Timestamp) -> String {
+    at.strftime("%H%M%S%.f").to_string()
 }
 
 #[cfg(test)]
@@ -911,6 +937,37 @@ mod tests {
             &mut buf,
         )?;
         assert_eq!(buf.as_ref(), b"$GNRMC*55\r\n");
+        Ok(())
+    }
+
+    /// `body`, the text between `$` and `*`, as a whole sentence with its checksum.
+    fn with_checksum(body: &str) -> Vec<u8> {
+        let checksum = body.bytes().fold(0, |sum, b| sum ^ b);
+        format!("${body}*{checksum:02X}\r\n").into_bytes()
+    }
+
+    #[test]
+    fn rmc_time_and_date_round_trip() -> Result<(), Error> {
+        for (time, date, at) in [
+            ("123519", "230394", "1994-03-23T12:35:19Z"),
+            // Fractions of a second take as few digits as they need.
+            ("123519.12", "021226", "2026-12-02T12:35:19.12Z"),
+            ("000000.5", "010100", "2000-01-01T00:00:00.5Z"),
+            ("123519.000123", "021226", "2026-12-02T12:35:19.000123Z"),
+            ("123519.123456789", "021226", "2026-12-02T12:35:19.123456789Z"),
+            // Two-digit years 00 to 69 are 2000 to 2069; 70 to 99 are 1970 to 1999.
+            ("235959", "311269", "2069-12-31T23:59:59Z"),
+            ("000000", "010170", "1970-01-01T00:00:00Z"),
+        ] {
+            let line = with_checksum(&format!("GNRMC,{time},A,4736.6000,N,12224.0000,W,,,{date},,,A,V"));
+            let mut buf = BytesMut::from(&line[..]);
+            let message = NmeaCodec::new().decode(&mut buf)?.unwrap()?;
+            let Sentence::RMC { time_of_fix, .. } = &message.sentence else { panic!("not an RMC: {line:?}") };
+            assert_eq!(*time_of_fix, Some(at.parse().unwrap()), "{time} {date}");
+            let mut written = BytesMut::new();
+            NmeaCodec::new().encode(message.sentence, &mut written)?;
+            assert_eq!(written.as_ref(), &line[..], "{time} {date}");
+        }
         Ok(())
     }
 
