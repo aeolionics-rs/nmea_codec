@@ -23,7 +23,7 @@ bytes = "1.12.1"
 show-option = "0.2.0"
 lazy_format = "2.0.3"
 bitvec = "1"
-deku = { version = "0.20.3", optional = true }
+deku = { version = "0.21", optional = true }
 tracing = "0.1.44"
 
 [dev-dependencies]
