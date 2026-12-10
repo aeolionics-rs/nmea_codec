@@ -41,11 +41,10 @@ const INTERVAL: Duration = Duration::from_millis(100);
 pub async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().init();
 
-    // Generate a self-signed certificate for localhost.
-    let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()])?;
-    let config =
-        RustlsConfig::from_pem(certified.cert.pem().into_bytes(), certified.signing_key.serialize_pem().into_bytes())
-            .await?;
+    // Generate a self-signed certificate for localhost, with an ECDSA P-384 key.
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)?;
+    let certificate = rcgen::CertificateParams::new(vec!["localhost".to_string()])?.self_signed(&key)?;
+    let config = RustlsConfig::from_pem(certificate.pem().into_bytes(), key.serialize_pem().into_bytes()).await?;
 
     let app = Router::new().route("/nmea0183", get(nmea0183));
     let addr: SocketAddr = DEFAULT_ADDR.parse()?;
