@@ -16,5 +16,10 @@ The implementation does not require an async runtime but does require an allocat
 The `ais` feature enables binding to type-safe messages; if this feature is not enabled then
 AIS messages are mapped to generic sentences.
 
+# Building
+The `ais` feature's crates come from [ais_rs](https://github.com/aeolionics-rs/ais_rs) on GitHub.
+To build against changes to it not yet pushed, point it at a checkout in an untracked
+`.cargo/local.toml`, as `.cargo/config.toml` shows.
+
 # License and Contributions
 Released under Apache License V2.0.
