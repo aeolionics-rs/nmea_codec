@@ -12,9 +12,9 @@ repository = "https://github.com/aeolionics-rs/nmea_codec.git"
 ais = ["dep:ais_types", "dep:ais_asm", "dep:ais_message", "dep:deku"]
 
 [dependencies]
-ais_types = { version="0.3.0", path = "../ais_rs/ais_types", optional = true }
-ais_asm = { version="0.3.0", path = "../ais_rs/ais_asm", optional = true }
-ais_message = { version="0.3.0", path = "../ais_rs/ais_message", optional = true }
+ais_types = { version="0.3.0", git = "https://github.com/aeolionics-rs/ais_rs", optional = true }
+ais_asm = { version="0.3.0", git = "https://github.com/aeolionics-rs/ais_rs", optional = true }
+ais_message = { version="0.3.0", git = "https://github.com/aeolionics-rs/ais_rs", optional = true }
 
 tokio-util = { version = "0.7.18", features = ["codec"] }
 jiff = { version = "1.1", default-features = false, features = ["std"] }

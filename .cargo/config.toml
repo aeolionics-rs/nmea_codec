@@ -1,0 +1,8 @@
+# Our libraries come from their repos by git. For changes to one not yet pushed, an untracked
+# .cargo/local.toml can point it at a checkout beside this one:
+#
+#     [patch."https://github.com/aeolionics-rs/ais_rs"]
+#     ais_types = { path = "../ais_rs/ais_types" }
+#     ais_asm = { path = "../ais_rs/ais_asm" }
+#     ais_message = { path = "../ais_rs/ais_message" }
+include = [{ path = "local.toml", optional = true }]

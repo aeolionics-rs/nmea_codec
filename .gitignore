@@ -7,3 +7,6 @@ target/
 .idea/
 .vscode/
 *.iml
+
+# Local overrides of the git dependencies (see .cargo/config.toml)
+.cargo/local.toml
